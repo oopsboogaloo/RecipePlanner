@@ -1,5 +1,5 @@
 import { applyOp, replaceCookPlan } from "../shared/cook";
-import { parsePlanthoodProduct, planthoodJsonUrl, type PlanthoodRecipe } from "../shared/planthood";
+import { parsePlanthoodProduct, PLANTHOOD_HOSTS, planthoodJsonUrl, type PlanthoodRecipe } from "../shared/planthood";
 import { newId } from "../shared/timing";
 import type { AppState, Cook, CookOp, Recipe } from "../shared/types";
 import { cleanRecipe, ValidationError } from "../shared/validate";
@@ -127,14 +127,35 @@ export class Service {
     if (!jsonUrl) {
       throw new ValidationError("That is not a Planthood recipe link. It should look like https://recipes.planthood.co.uk/products/…");
     }
+    // Follow redirects by hand so that the request can never leave Planthood's own hosts.
     let res: Response;
-    try {
-      res = await this.fetcher(jsonUrl, { headers: { accept: "application/json", "user-agent": "RecipePlanner/1 (personal recipe import)" }, redirect: "error" });
-    } catch {
-      throw new ValidationError("Could not reach Planthood. Check the connection, or paste the recipe text instead.");
+    let target = jsonUrl;
+    for (let hop = 0; ; hop++) {
+      try {
+        res = await this.fetcher(target, { headers: { accept: "application/json", "user-agent": "RecipePlanner/1 (personal recipe import)" }, redirect: "manual" });
+      } catch (e) {
+        throw new ValidationError(`Could not reach Planthood (${e instanceof Error ? e.message : "network error"}). Paste the recipe text instead.`);
+      }
+      if (![301, 302, 303, 307, 308].includes(res.status)) break;
+      const location = res.headers.get("location");
+      let next: URL | null = null;
+      try {
+        if (location) next = new URL(location, target);
+      } catch {}
+      if (!next) throw new ValidationError("Planthood sent a redirect with no usable address. Paste the recipe text instead.");
+      // Same rule as the original link: https, a Planthood host, the standard port.
+      if (hop >= 3 || next.protocol !== "https:" || next.port !== "" || !PLANTHOOD_HOSTS.includes(next.hostname)) {
+        throw new ValidationError(`Planthood redirected the request somewhere unexpected (${next.host}). Paste the recipe text instead.`);
+      }
+      target = next.toString();
     }
     if (!res.ok) throw new ValidationError(`Planthood did not return that recipe (HTTP ${res.status}). Check the link, or paste the recipe text instead.`);
-    const text = await res.text();
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (e) {
+      throw new ValidationError(`Could not read Planthood's reply (${e instanceof Error ? e.message : "network error"}). Paste the recipe text instead.`);
+    }
     if (text.length > 500_000) throw new ValidationError("That page is too large to be a recipe.");
     let json: unknown;
     try {

@@ -18,7 +18,7 @@ export function planthoodJsonUrl(link: string): string | null {
   } catch {
     return null;
   }
-  if (u.protocol !== "https:" || !PLANTHOOD_HOSTS.includes(u.hostname)) return null;
+  if (u.protocol !== "https:" || u.port !== "" || !PLANTHOOD_HOSTS.includes(u.hostname)) return null;
   const m = u.pathname.match(/\/products\/([a-z0-9][a-z0-9-]*)/i);
   if (!m) return null;
   return `https://${u.hostname}/products/${m[1]}.json`;
