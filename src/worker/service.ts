@@ -13,7 +13,8 @@ const MAX_REMEMBERED_OPS = 1000;
 export class Service {
   constructor(
     public store: Store,
-    private fetcher: typeof fetch = fetch,
+    // Wrapped, not passed bare: Workers reject `fetch` when it is called as a method of another object.
+    private fetcher: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
   async state(): Promise<AppState> {
