@@ -102,6 +102,22 @@ describe("api", () => {
     expect(fetched).toHaveLength(1);
     expect((await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/missing" })).body.error).toMatch(/HTTP 404/);
   });
+  it("follows Planthood's own redirects but never leaves its hosts", async () => {
+    const hops: string[] = [];
+    const redirect = (to: string) => new Response(null, { status: 301, headers: { location: to } });
+    svc = new Service(new MemoryStore(), (async (u: string) => {
+      hops.push(u);
+      if (u.includes("/products/moved.json")) return redirect("https://planthood.co.uk/products/squash-bowl.json");
+      if (u.includes("/products/away.json")) return redirect("https://evil.example/x.json");
+      return Response.json(PRODUCT);
+    }) as unknown as typeof fetch);
+    const ok = await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/moved" });
+    expect(ok.body.recipe.name).toBe("Squash Bowl");
+    expect(hops).toEqual(["https://recipes.planthood.co.uk/products/moved.json", "https://planthood.co.uk/products/squash-bowl.json"]);
+    const bad = await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/away" });
+    expect(bad.body.error).toMatch(/somewhere unexpected \(evil.example\)/);
+    expect(hops).not.toContain("https://evil.example/x.json");
+  });
 });
 
 describe("connector", () => {
