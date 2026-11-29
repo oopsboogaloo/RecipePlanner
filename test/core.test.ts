@@ -150,6 +150,7 @@ describe("planthood", () => {
     expect(planthoodJsonUrl("https://recipes.planthood.co.uk/collections/menu-25-11-03/products/roast-squash-bowl?x=1")).toBe(url + ".json");
     expect(planthoodJsonUrl("https://evil.example/products/roast-squash-bowl")).toBeNull();
     expect(planthoodJsonUrl("http://recipes.planthood.co.uk/products/a")).toBeNull();
+    expect(planthoodJsonUrl("https://recipes.planthood.co.uk:8443/products/a")).toBeNull();
     expect(planthoodJsonUrl("https://recipes.planthood.co.uk/")).toBeNull();
     expect(planthoodJsonUrl("not a link")).toBeNull();
   });

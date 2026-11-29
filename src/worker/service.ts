@@ -136,15 +136,26 @@ export class Service {
       } catch (e) {
         throw new ValidationError(`Could not reach Planthood (${e instanceof Error ? e.message : "network error"}). Paste the recipe text instead.`);
       }
-      if (res.status < 300 || res.status >= 400) break;
-      const next = new URL(res.headers.get("location") ?? "", target);
-      if (hop >= 3 || next.protocol !== "https:" || !PLANTHOOD_HOSTS.includes(next.hostname)) {
-        throw new ValidationError(`Planthood redirected the request somewhere unexpected (${next.hostname}). Paste the recipe text instead.`);
+      if (![301, 302, 303, 307, 308].includes(res.status)) break;
+      const location = res.headers.get("location");
+      let next: URL | null = null;
+      try {
+        if (location) next = new URL(location, target);
+      } catch {}
+      if (!next) throw new ValidationError("Planthood sent a redirect with no usable address. Paste the recipe text instead.");
+      // Same rule as the original link: https, a Planthood host, the standard port.
+      if (hop >= 3 || next.protocol !== "https:" || next.port !== "" || !PLANTHOOD_HOSTS.includes(next.hostname)) {
+        throw new ValidationError(`Planthood redirected the request somewhere unexpected (${next.host}). Paste the recipe text instead.`);
       }
       target = next.toString();
     }
     if (!res.ok) throw new ValidationError(`Planthood did not return that recipe (HTTP ${res.status}). Check the link, or paste the recipe text instead.`);
-    const text = await res.text();
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (e) {
+      throw new ValidationError(`Could not read Planthood's reply (${e instanceof Error ? e.message : "network error"}). Paste the recipe text instead.`);
+    }
     if (text.length > 500_000) throw new ValidationError("That page is too large to be a recipe.");
     let json: unknown;
     try {

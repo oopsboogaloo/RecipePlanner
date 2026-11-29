@@ -105,17 +105,32 @@ describe("api", () => {
   it("follows Planthood's own redirects but never leaves its hosts", async () => {
     const hops: string[] = [];
     const redirect = (to: string) => new Response(null, { status: 301, headers: { location: to } });
-    svc = new Service(new MemoryStore(), (async (u: string) => {
+    const body = (fail: boolean) => new Response(new ReadableStream({ start: (c) => (fail ? c.error(new Error("connection lost")) : c.close()) }));
+    svc = new Service(new MemoryStore(), (async (u: string, init?: RequestInit) => {
       hops.push(u);
+      // A real fetch would follow redirects itself unless told not to, before we could check them.
+      expect(init?.redirect).toBe("manual");
       if (u.includes("/products/moved.json")) return redirect("https://planthood.co.uk/products/squash-bowl.json");
       if (u.includes("/products/away.json")) return redirect("https://evil.example/x.json");
+      if (u.includes("/products/port.json")) return redirect("https://planthood.co.uk:8443/products/squash-bowl.json");
+      if (u.includes("/products/nowhere.json")) return new Response(null, { status: 302 });
+      if (u.includes("/products/garbled.json")) return redirect("https://[bad");
+      if (u.includes("/products/cached.json")) return new Response(null, { status: 304 });
+      if (u.includes("/products/dropped.json")) return body(true);
       return Response.json(PRODUCT);
     }) as unknown as typeof fetch);
+    const err = async (handle: string) => (await api("POST", "/planthood", { url: `https://recipes.planthood.co.uk/products/${handle}` })).body.error;
     const ok = await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/moved" });
     expect(ok.body.recipe.name).toBe("Squash Bowl");
     expect(hops).toEqual(["https://recipes.planthood.co.uk/products/moved.json", "https://planthood.co.uk/products/squash-bowl.json"]);
-    const bad = await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/away" });
-    expect(bad.body.error).toMatch(/somewhere unexpected \(evil.example\)/);
+    expect(await err("away")).toMatch(/somewhere unexpected \(evil.example\)/);
+    expect(await err("port")).toMatch(/somewhere unexpected \(planthood.co.uk:8443\)/);
+    expect(await err("nowhere")).toMatch(/no usable address/);
+    expect(await err("garbled")).toMatch(/no usable address/);
+    expect(await err("cached")).toMatch(/HTTP 304/);
+    expect(await err("dropped")).toMatch(/Could not read Planthood's reply \(connection lost\)/);
+    expect(hops.filter((h) => h.includes("nowhere") || h.includes("cached"))).toHaveLength(2);
+    expect(hops.some((h) => h.includes(":8443"))).toBe(false);
     expect(hops).not.toContain("https://evil.example/x.json");
   });
 });
