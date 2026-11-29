@@ -102,6 +102,15 @@ describe("api", () => {
     expect(fetched).toHaveLength(1);
     expect((await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/missing" })).body.error).toMatch(/HTTP 404/);
   });
+  it("calls the fetcher as a plain function, as Workers require of the native fetch", async () => {
+    let receiver: unknown = "not called";
+    svc = new Service(new MemoryStore(), function (this: unknown) {
+      receiver = this;
+      return Promise.resolve(Response.json(PRODUCT));
+    } as unknown as typeof fetch);
+    await api("POST", "/planthood", { url: "https://recipes.planthood.co.uk/products/squash-bowl" });
+    expect(receiver).toBeUndefined();
+  });
   it("follows Planthood's own redirects but never leaves its hosts", async () => {
     const hops: string[] = [];
     const redirect = (to: string) => new Response(null, { status: 301, headers: { location: to } });
