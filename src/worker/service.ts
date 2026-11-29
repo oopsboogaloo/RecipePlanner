@@ -129,11 +129,14 @@ export class Service {
       throw new ValidationError("That is not a Planthood recipe link. It should look like https://recipes.planthood.co.uk/products/…");
     }
     // Follow redirects by hand so that the request can never leave Planthood's own hosts.
+    // Call through a local so the function never runs with this object as its receiver,
+    // which Workers reject for the native fetch, however it was supplied.
+    const fetcher = this.fetcher;
     let res: Response;
     let target = jsonUrl;
     for (let hop = 0; ; hop++) {
       try {
-        res = await this.fetcher(target, { headers: { accept: "application/json", "user-agent": "RecipePlanner/1 (personal recipe import)" }, redirect: "manual" });
+        res = await fetcher(target, { headers: { accept: "application/json", "user-agent": "RecipePlanner/1 (personal recipe import)" }, redirect: "manual" });
       } catch (e) {
         throw new ValidationError(`Could not reach Planthood (${e instanceof Error ? e.message : "network error"}). Paste the recipe text instead.`);
       }
